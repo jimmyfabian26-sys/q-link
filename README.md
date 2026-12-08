@@ -166,3 +166,7 @@ Los QR son estáticos. Q-Link no les asigna vencimiento; un enlace puede dejar d
 **J.D DEV · Jimmy Díaz** · [GitHub](https://github.com/jimmyfabian26-sys).
 
 El código es público para revisión. No se ha añadido una licencia propia de redistribución. Las dependencias conservan sus respectivas licencias y la distribución web incluye la de `qrcode`.
+
+
+## Q-Link Android (rama de pruebas)
+La edición móvil se desarrolla en `android-apk-test`. Consulta [la guía de compilación Android](mobile/README.md). El APK de depuración se genera en GitHub Actions; todavía no es una publicación en Google Play.

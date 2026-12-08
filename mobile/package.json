@@ -1,0 +1,28 @@
+{
+  "name": "qlink-mobile",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/*.test.mjs",
+    "prepare:android": "npm run build && cap add android && cap sync android && node configure-android.mjs"
+  },
+  "dependencies": {
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/android": "^8.0.0",
+    "@capacitor/browser": "^8.0.0",
+    "@capacitor/filesystem": "^8.0.0",
+    "@capacitor/share": "^8.0.0",
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.0.0",
+    "esbuild": "0.25.12",
+    "jsqr": "1.4.0",
+    "@napi-rs/canvas": "0.1.80"
+  }
+}
