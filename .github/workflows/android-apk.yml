@@ -1,0 +1,58 @@
+name: Q-Link Android APK
+on:
+  push:
+    branches: [android-apk-test]
+    paths:
+      - Q-Link-Android-source.zip
+      - .github/workflows/android-apk.yml
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.ref == 'refs/heads/android-apk-test'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check source bundle
+        run: |
+          test -f Q-Link-Android-source.zip
+          echo 'db3d4b627a5ee6b161f8cb6113192ca1fb7c9dbe6a6b51593896600c210611d7  Q-Link-Android-source.zip' | sha256sum -c -
+          unzip -q Q-Link-Android-source.zip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Android SDK 36
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Apply Classic design and test QR engine
+        run: |
+          node desktop/design-update.cjs
+          npm ci --prefix web --no-audit --no-fund
+          npm test --prefix web
+      - name: Install mobile dependencies and prepare Android
+        run: |
+          npm install --prefix mobile --no-audit --no-fund
+          npm test --prefix mobile
+          npm run prepare:android --prefix mobile
+        env:
+          QLINK_ENABLE_DONATIONS: '0'
+      - name: Build debug APK
+        working-directory: mobile/android
+        run: bash gradlew --no-daemon assembleDebug
+      - name: Verify APK
+        run: |
+          mkdir -p output
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk output/Q-Link-Mobile-2.0.0-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose output/Q-Link-Mobile-2.0.0-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging output/Q-Link-Mobile-2.0.0-debug.apk | head -n 8
+          (cd output && sha256sum Q-Link-Mobile-2.0.0-debug.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Q-Link-Mobile-2.0.0-APK
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
