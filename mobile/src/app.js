@@ -1,13 +1,14 @@
 import {shareQr,installLinks} from './native.js';
 import './style.css';
-import { DEFAULT_DESIGN, PRESETS, cleanDesign, normalizeLink, wifiContent, createMatrix, analyzeContrast, readHistory, newHistoryEntry } from './core.js';
+import { DEFAULT_DESIGN, PRESETS, cleanDesign, normalizeLink, wifiContent, createMatrix, analyzeContrast, readHistory, newHistoryEntry, cleanLogo } from './core.js';
 import { renderCanvas, renderSvg } from './render.js';
+import { renderPdf } from './pdf.js';
 
 const $ = id => document.getElementById(id);
 const config = __APP_CONFIG__;
 const HISTORY_KEY = 'qlink.web.history.v1';
 const THEME_KEY = 'qlink.web.theme.v1';
-const state = { mode: 'link', design: { ...DEFAULT_DESIGN }, matrix: null, content: '', logo: null, logoData: null, history: [], busy: false };
+const state = { mode: 'link', design: { ...DEFAULT_DESIGN }, matrix: null, content: '', logo: null, logoData: null, logoInfo: null, history: [], busy: false };
 let toastTimer, renderTimer, logoRevision = 0;
 function toast(message) {
   $('toast').textContent = message; $('toast').hidden = false;
@@ -24,7 +25,7 @@ function setTheme(theme) {
   $('themeToggle').setAttribute('aria-label', `Cambiar a tema ${theme === 'dark' ? 'claro' : 'oscuro'}`);
 }
 function setEnabled(valid) {
-  ['downloadPng', 'downloadSvg', 'copyImage', 'exportOpen'].forEach(id => { $(id).disabled = !valid; });
+  ['downloadPng', 'downloadSvg', 'downloadPdf', 'copyImage', 'exportOpen'].forEach(id => { $(id).disabled = !valid; });
   $('saveHistory').disabled = !valid || state.mode === 'wifi';
   $('saveHistory').hidden = state.mode === 'wifi';
 }
@@ -33,6 +34,7 @@ function syncDesign() {
     $(key).value = state.design[key]; $(key + 'Value').textContent = state.design[key].toUpperCase();
   }
   $('direction').value = state.design.direction; $('backgroundDirection').value = state.design.backgroundDirection;
+  $('logoBackground').checked=state.design.logoBackground;
   $('logoScale').value = Math.round(state.design.logoScale * 100);
   $('logoScaleValue').textContent = `${Math.round(state.design.logoScale * 100)}%`;
   document.querySelectorAll('.preset').forEach((btn, i) => { btn.setAttribute('aria-pressed', String(PRESETS[i].color1 === state.design.color1 && PRESETS[i].color2 === state.design.color2 && PRESETS[i].background === state.design.background && PRESETS[i].background2 === state.design.background2)); });
@@ -85,12 +87,15 @@ function switchMode(mode) {
 }
 async function exportNative(format, preview=false) {
  if(!state.matrix||state.busy)return;
+ if(state.mode==='wifi'&&!confirm('El QR exportado contiene los datos de acceso a la red Wi-Fi. ¿Continuar?'))return;
+ const mode=state.mode;
  state.busy=true;
  try{
   let data;
   if(format==='svg')data=renderSvg(state.matrix,state.design,state.logoData);
+  else if(format==='pdf'){const canvas=document.createElement('canvas');renderCanvas(canvas,state.matrix,state.design,state.logo,1024);data=await renderPdf(canvas);}
   else {const canvas=document.createElement('canvas');renderCanvas(canvas,state.matrix,state.design,state.logo,preview?1024:Number($('exportSize').value));data=canvas.toDataURL('image/png');}
-  await shareQr(format,state.mode,data);
+  await shareQr(format,mode,data);
   toast('Exportación preparada. Comprueba el destino seleccionado.');
  }catch{toast('No se pudo compartir el QR. Inténtalo de nuevo.');}
  finally{state.busy=false;}
@@ -110,20 +115,46 @@ async function addLogo(event) {
     const buffer = document.createElement('canvas'), scale = Math.min(1, 512 / Math.max(image.width, image.height));
     buffer.width = Math.max(1, Math.round(image.width * scale)); buffer.height = Math.max(1, Math.round(image.height * scale));
     buffer.getContext('2d').drawImage(image, 0, 0, buffer.width, buffer.height);
-    const raster = new Image(), data = buffer.toDataURL('image/png'); raster.src = data; await raster.decode();
+    let data=buffer.toDataURL('image/png');
+    while(data.length>400000 && Math.max(buffer.width,buffer.height)>64){
+      const small=document.createElement('canvas');
+      small.width=Math.max(1,Math.floor(buffer.width*.7));small.height=Math.max(1,Math.floor(buffer.height*.7));
+      small.getContext('2d').drawImage(buffer,0,0,small.width,small.height);
+      buffer.width=small.width;buffer.height=small.height;buffer.getContext('2d').drawImage(small,0,0);
+      data=buffer.toDataURL('image/png');
+    }
+    const raster=new Image();raster.src=data;await raster.decode();
     if (version !== logoRevision) return;
-    state.logo = raster; state.logoData = data; $('logoOptions').hidden = false; refresh(); toast('Logo añadido. Prueba la lectura de tu QR.');
+    state.logo=raster;state.logoData=data;state.logoInfo={data,name:file.name.slice(0,120)};syncLogo();refresh(); toast('Logo añadido. Prueba la lectura de tu QR.');
   } catch { toast('No se pudo abrir esa imagen. Prueba otra más pequeña.'); }
   finally { URL.revokeObjectURL(url); }
 }
-function removeLogo() { ++logoRevision; state.logo = null; state.logoData = null; $('logoOptions').hidden = true; refresh(); }
+function syncLogo(){
+  $('logoOptions').hidden=!state.logo;
+  if(state.logo&&state.logoInfo){
+    $('logoThumb').src=state.logoData;
+    $('logoName').textContent=state.logoInfo.name;
+    $('logoMeta').textContent=state.logo.width+' × '+state.logo.height+' px · '+Math.round((state.logoData.length-22)*.75/1024)+' KB (PNG local)';
+  }else{$('logoThumb').removeAttribute('src');$('logoName').textContent='';$('logoMeta').textContent='';}
+}
+function removeLogo(){++logoRevision;state.logo=null;state.logoData=null;state.logoInfo=null;syncLogo();refresh();}
+async function restoreLogo(info){
+  const revision=++logoRevision, clean=cleanLogo(info);
+  if(!clean)return false;
+  try{const image=new Image();image.src=clean.data;await image.decode();
+    if(revision!==logoRevision||image.width>512||image.height>512||!image.width||!image.height)return false;
+    state.logo=image;state.logoData=clean.data;state.logoInfo=clean;syncLogo();refresh();return true;
+  }catch{return false;}
+}
 function updateHistoryCount() { $('historyCount').textContent = String(state.history.length); }
 function saveHistory() {
   if (!state.matrix) return;
   try {
-    const entry = newHistoryEntry(state.mode, state.content, state.design);
+    const entry = newHistoryEntry(state.mode, state.content, state.design, state.logoInfo);
     const next = [entry, ...state.history.filter(item => item.content !== entry.content || item.mode !== entry.mode)].slice(0, 30);
-    if (writeStorage(HISTORY_KEY, JSON.stringify(next))) { state.history = next; updateHistoryCount(); toast('Guardado en el historial de esta aplicación.'); }
+    const serialized=JSON.stringify(next);
+    if(serialized.length>3500000){toast('El historial no tiene espacio para este logo. Elimina alguna entrada y vuelve a intentarlo.');return;}
+    if(writeStorage(HISTORY_KEY,serialized)){state.history=next;updateHistoryCount();toast('Guardado en el historial de esta aplicación.');}
   } catch (e) { toast(e.message); }
 }
 function renderHistory() {
@@ -137,10 +168,10 @@ function renderHistory() {
     const date = document.createElement('small'); date.textContent = `${item.mode === 'link' ? 'Enlace' : 'Texto'} · ${new Date(item.createdAt).toLocaleDateString('es')}`;
     text.append(title, date);
     const use = document.createElement('button'); use.className = 'button secondary'; use.textContent = 'Usar'; use.setAttribute('aria-label', `Usar QR ${item.content.slice(0, 70)}`);
-    use.addEventListener('click', () => {
+    use.addEventListener('click', async () => {
       state.design = cleanDesign(item.design); removeLogo(); syncDesign();
       $(item.mode === 'link' ? 'linkInput' : 'textInput').value = item.content;
-      switchMode(item.mode); $('historyDialog').close(); toast('Contenido y colores restaurados.');
+      switchMode(item.mode);$('historyDialog').close();const restored=await restoreLogo(item.logo);toast(restored?'Contenido, colores y logo restaurados.':item.logo?'Contenido restaurado; no se pudo recuperar el logo.':'Contenido y colores restaurados.');
     });
     const remove = document.createElement('button'); remove.className = 'text-button danger'; remove.textContent = 'Borrar'; remove.setAttribute('aria-label', `Borrar QR ${item.content.slice(0, 70)}`);
     remove.addEventListener('click', () => {
@@ -181,8 +212,9 @@ $('backgroundDirection').addEventListener('change', () => { state.design.backgro
 $('resetDesign').addEventListener('click', () => { state.design = { ...DEFAULT_DESIGN }; removeLogo(); syncDesign(); refresh(); });
 $('logoInput').addEventListener('change', addLogo);
 $('removeLogo').addEventListener('click', removeLogo);
+$('logoBackground').addEventListener('change',()=>{state.design.logoBackground=$('logoBackground').checked;refresh();});
 $('logoScale').addEventListener('input', () => { state.design.logoScale = Number($('logoScale').value) / 100; syncDesign(); refresh(); });
-$('downloadPng').addEventListener('click', exportPng); $('downloadSvg').addEventListener('click', exportSvg); $('copyImage').addEventListener('click', copyImage);
+$('downloadPng').addEventListener('click', exportPng); $('downloadSvg').addEventListener('click', exportSvg); $('downloadPdf').addEventListener('click',()=>exportNative('pdf')); $('copyImage').addEventListener('click', copyImage);
 $('saveHistory').addEventListener('click', saveHistory);
 $('historyOpen').addEventListener('click', () => { renderHistory(); $('historyDialog').showModal(); });
 ['historyClose', 'historyDone'].forEach(id => $(id).addEventListener('click', () => $('historyDialog').close()));

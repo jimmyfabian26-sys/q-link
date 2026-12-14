@@ -81,3 +81,27 @@ test('enlaces del portafolio y GitHub configurados en Q-Link Web', () => {
 });
 
 test('degradado de fondo y valores predeterminados',()=>{assert.equal(DEFAULT_DESIGN.background,'#ffffff');assert.equal(DEFAULT_DESIGN.background2,'#ffffff');assert.equal(DEFAULT_DESIGN.color1,'#000000');assert.equal(DEFAULT_DESIGN.color2,'#000000');const s='https://example.com/classic';const c=renderCanvas(createCanvas(1024,1024),createMatrix(s),cleanDesign({background:'#c5f4ff',background2:'#e1f4ff',backgroundDirection:'horizontal'}));assert.equal(decode(c),s);assert.equal(c.getContext('2d').getImageData(0,0,1,1).data[3],0);assert.notDeepEqual(Array.from(c.getContext('2d').getImageData(60,512,1,1).data),Array.from(c.getContext('2d').getImageData(964,512,1,1).data));});
+
+test('historial conserva logo local y opción de fondo; rechaza URL externa',()=>{
+ const logo={data:'data:image/png;base64,AA==',name:'logo.png'};
+ const entry=newHistoryEntry('text','hola',{logoBackground:true},logo);
+ const restored=readHistory(JSON.stringify([entry]))[0];
+ assert.deepEqual(restored.logo,logo);assert.equal(restored.design.logoBackground,true);
+ assert.equal(newHistoryEntry('text','hola',{}, {data:'https://example.com/a.png'}).logo,null);
+ assert.equal(readHistory(JSON.stringify([{...entry,logo:undefined}]))[0].logo,null);
+});
+test('PDF A4 contiene imagen QR sin pérdida y referencias correctas',async()=>{
+ const {renderPdf}=await import('../src/pdf.js');
+ const {inflateSync}=await import('node:zlib');
+ const content='https://apps.microsoft.com/detail/9NBQBLKPMQC4';
+ const canvas=renderCanvas(createCanvas(512,512),createMatrix(content),DEFAULT_DESIGN,null,512);
+ const pdf=Buffer.from(await renderPdf(canvas),'base64'),str=pdf.toString('latin1');
+ assert.ok(str.startsWith('%PDF-1.4'));assert.ok(str.includes('/MediaBox [0 0 595.28 841.89]'));
+ const match=/4 0 obj\n[^\n]*\/Length (\d+) >>\nstream\n/.exec(str);assert.ok(match);
+ const start=match.index+match[0].length,rgb=inflateSync(pdf.subarray(start,start+Number(match[1])));
+ assert.equal(rgb.length,512*512*3);
+ const rgba=new Uint8ClampedArray(512*512*4);
+ for(let i=0,j=0;i<rgb.length;i+=3,j+=4){rgba[j]=rgb[i];rgba[j+1]=rgb[i+1];rgba[j+2]=rgb[i+2];rgba[j+3]=255;}
+ assert.equal(jsQR(rgba,512,512)?.data,content);
+ const xref=Number(/startxref\n(\d+)/.exec(str)[1]);assert.equal(str.slice(xref,xref+4),'xref');
+});

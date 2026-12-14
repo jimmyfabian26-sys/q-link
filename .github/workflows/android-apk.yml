@@ -40,15 +40,15 @@ jobs:
       - name: Verify APK
         run: |
           mkdir -p output
-          cp android/app/build/outputs/apk/debug/app-debug.apk output/Q-Link-Mobile-2.0.0-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose output/Q-Link-Mobile-2.0.0-debug.apk
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging output/Q-Link-Mobile-2.0.0-debug.apk > output/APK-info.txt
+          cp android/app/build/outputs/apk/debug/app-debug.apk output/Q-Link-Mobile-2.0.1-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose output/Q-Link-Mobile-2.0.1-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging output/Q-Link-Mobile-2.0.1-debug.apk > output/APK-info.txt
           sed -n '1,8p' output/APK-info.txt
-          grep -F "package: name='com.jimmydiaz.qlink' versionCode='20000' versionName='2.0.0'" output/APK-info.txt
-          (cd output && sha256sum Q-Link-Mobile-2.0.0-debug.apk > SHA256SUMS.txt)
+          grep -F "package: name='com.jimmydiaz.qlink' versionCode='20001' versionName='2.0.1'" output/APK-info.txt
+          (cd output && sha256sum Q-Link-Mobile-2.0.1-debug.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
-          name: Q-Link-Mobile-2.0.0-APK
+          name: Q-Link-Mobile-2.0.1-APK
           path: mobile/output/
           if-no-files-found: error
           retention-days: 30

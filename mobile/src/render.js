@@ -23,7 +23,7 @@ export function renderCanvas(canvas, matrix, rawDesign, logo = null, resolution 
   if (logo) {
     const size = Math.round(matrix.size * unit * design.logoScale), pad = Math.round(size * 0.12);
     const xy = Math.round((resolution - size) / 2);
-    ctx.fillStyle = '#ffffff'; ctx.fillRect(xy - pad, xy - pad, size + 2 * pad, size + 2 * pad);
+    ctx.fillStyle = design.logoBackground ? gradient(design.backgroundDirection,design.background,design.background2) : '#ffffff'; ctx.fillRect(xy - pad, xy - pad, size + 2 * pad, size + 2 * pad);
     const scale = Math.min(size / logo.width, size / logo.height);
     const w = logo.width * scale, h = logo.height * scale;
     ctx.drawImage(logo, (resolution - w) / 2, (resolution - h) / 2, w, h);
@@ -42,7 +42,7 @@ export function renderSvg(matrix, rawDesign, logoData = null, logoAspect = 1) {
   // Only locally rasterized PNGs are accepted; SVG cannot embed arbitrary markup/URLs.
   if (logoData && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(logoData)) {
     const size = matrix.size * design.logoScale, pad = size * 0.12, xy = (total - size) / 2;
-    image = `<rect x="${xy - pad}" y="${xy - pad}" width="${size + 2 * pad}" height="${size + 2 * pad}" fill="#ffffff"/><image href="${logoData}" x="${xy}" y="${xy}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid meet"/>`;
+    image = `<rect x="${xy - pad}" y="${xy - pad}" width="${size + 2 * pad}" height="${size + 2 * pad}" fill="${design.logoBackground ? 'url(#paper)' : '#ffffff'}"/><image href="${logoData}" x="${xy}" y="${xy}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid meet"/>`;
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 ${total} ${total}"><defs>${gradient("paper",design.backgroundDirection,design.background,design.background2)}${gradient("ink",design.direction,design.color1,design.color2)}</defs><rect width="${total}" height="${total}" rx="${Math.min(total*.12,12)}" fill="url(#paper)"/><path d="${modules.join('')}" fill="url(#ink)"/>${image}</svg>`;
 }
